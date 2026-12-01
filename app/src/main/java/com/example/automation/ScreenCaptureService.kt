@@ -43,6 +43,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.max
 
 class ScreenCaptureService : Service() {
 
@@ -62,6 +63,10 @@ class ScreenCaptureService : Service() {
 
     private var autoLoopJob: Job? = null
     private var isExecutingTurn = false
+
+    // Kullaniciya ayar yaptirmadan hamle sonucuna gore otomatik ayarlanan ince Y kaymasi
+    private var runtimeLiftAdjustNorm = 0f
+    private var retryDirectionSign = 1f
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -274,13 +279,45 @@ class ScreenCaptureService : Service() {
         isExecutingTurn = true
         return try {
             var playedCount = 0
+            var currentOccupied = analyzed.board.occupiedCount()
+
             for (move in solveResult.moves) {
                 if (!serviceScope.isActive) break
-                val ok = dispatchMoveGesture(accService, move, calibration)
-                if (!ok) break
-                playedCount++
+
+                val gestureSent = dispatchMoveGesture(accService, move, calibration)
+                if (!gestureSent) break
+
                 delay(calibration.settleDelayMs)
+
+                val postState = inspectPostMoveBoard(calibration)
+                val pieceCellsCount = move.piece.cells.size
+
+                if (postState != null) {
+                    val didPlace = postState.occupiedCount > currentOccupied ||
+                        postState.remainingPiecesCount < activePiecesCount
+
+                    if (!didPlace) {
+                        val stepNorm = (calibration.cellHeightNorm() * 0.14f).coerceIn(0.002f, 0.015f)
+                        runtimeLiftAdjustNorm = (runtimeLiftAdjustNorm + retryDirectionSign * stepNorm)
+                            .coerceIn(-0.08f, 0.08f)
+                        retryDirectionSign = -retryDirectionSign
+
+                        val retrySent = dispatchMoveGesture(accService, move, calibration)
+                        if (retrySent) {
+                            delay(calibration.settleDelayMs)
+                            val retryState = inspectPostMoveBoard(calibration)
+                            currentOccupied = retryState?.occupiedCount ?: (currentOccupied + pieceCellsCount)
+                        }
+                    } else {
+                        currentOccupied = postState.occupiedCount
+                    }
+                } else {
+                    currentOccupied += pieceCellsCount
+                }
+
+                playedCount++
             }
+
             if (playedCount > 0) {
                 AutomationBus.recordTurnExecuted(
                     movesCount = playedCount,
@@ -295,24 +332,65 @@ class ScreenCaptureService : Service() {
         }
     }
 
+    private data class PostMoveBoardState(
+        val occupiedCount: Int,
+        val remainingPiecesCount: Int
+    )
+
+    private suspend fun inspectPostMoveBoard(calibration: BoardCalibration): PostMoveBoardState? {
+        val bitmap = captureLatestBitmap() ?: return null
+        return try {
+            val frame = withContext(Dispatchers.Default) {
+                analyzer.analyze(bitmap, calibration)
+            }
+            PostMoveBoardState(
+                occupiedCount = frame.board.occupiedCount(),
+                remainingPiecesCount = frame.trayPieces.count { it != null }
+            )
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private suspend fun dispatchMoveGesture(
         accService: BlockBlastAccessibilityService,
         move: PlannedMove,
         calibration: BoardCalibration
     ): Boolean {
         updateScreenMetrics()
-        val (startNormX, startNormY) = calibration.traySlotCenterNorm(move.pieceSlotIndex)
+        val cal = calibration.clamped()
+        val n = cal.gridSize.coerceIn(6, 10)
+        val cellHNorm = cal.cellHeightNorm()
+
+        val (startNormX, startNormY) = cal.traySlotCenterNorm(move.pieceSlotIndex)
         val (targetGridRow, targetGridCol) = move.targetPieceCenterGrid()
 
-        // Düzeltme tahtanın merkezine göre uygulanır: kenarlara giderken fazla kayma azaltılır
-        val boardCenterNormX = calibration.boardLeftNorm + calibration.boardWidthNorm / 2f
-        val boardCenterNormY = calibration.boardTopNorm + calibration.boardHeightNorm / 2f
-        val rawEndNormX = calibration.boardLeftNorm + targetGridCol * calibration.cellWidthNorm()
-        val rawPieceNormY = calibration.boardTopNorm + targetGridRow * calibration.cellHeightNorm()
-        val endNormX = boardCenterNormX + (rawEndNormX - boardCenterNormX) * calibration.dragTravelGainX
-        val pieceTargetNormY = boardCenterNormY + (rawPieceNormY - boardCenterNormY) * calibration.dragTravelGainY
-        // Finger stays below the lifted piece by dragLiftOffsetNorm
-        val endNormY = (pieceTargetNormY + calibration.dragLiftOffsetNorm).coerceIn(0.05f, 0.96f)
+        // Parcanin kendi satirsel yuksekligini bul (1..5 arasi)
+        val minR = move.piece.cells.minOfOrNull { it.row } ?: 0
+        val maxR = move.piece.cells.maxOfOrNull { it.row } ?: 0
+        val pieceRows = max(1, maxR - minR + 1)
+
+        // Uzun parcalarda (orn. 3 satir) sabit kaldirma payi ust/alt satiri kaydirabilir;
+        // yukseklik arttikca kaldirma payini kademeli azaltip parca merkezini koruruz.
+        val heightScale = (1f - ((pieceRows - 1) * 0.16f)).coerceIn(0.42f, 1f)
+        val effectiveLiftNorm = (cal.dragLiftOffsetNorm * heightScale + runtimeLiftAdjustNorm)
+            .coerceIn(-0.08f, 0.14f)
+
+        // Ust veya alt satira yaklasirken asiri yukari/asagi tasmayi onleyen yumusak denge
+        val rowRatio = (targetGridRow / max(1f, (n - 1).toFloat())).coerceIn(0f, 1f)
+        val edgeBalanceNorm = (0.5f - rowRatio) * (cellHNorm * 0.18f)
+
+        val boardCenterNormX = cal.boardLeftNorm + cal.boardWidthNorm / 2f
+        val boardCenterNormY = cal.boardTopNorm + cal.boardHeightNorm / 2f
+        val rawEndNormX = cal.boardLeftNorm + targetGridCol * cal.cellWidthNorm()
+        val rawPieceNormY = cal.boardTopNorm + targetGridRow * cellHNorm
+
+        val endNormX = (boardCenterNormX + (rawEndNormX - boardCenterNormX) * cal.dragTravelGainX)
+            .coerceIn(cal.boardLeftNorm + cal.cellWidthNorm() * 0.2f, cal.boardLeftNorm + cal.boardWidthNorm - cal.cellWidthNorm() * 0.2f)
+
+        val pieceTargetNormY = boardCenterNormY + (rawPieceNormY - boardCenterNormY) * cal.dragTravelGainY
+        val endNormY = (pieceTargetNormY + effectiveLiftNorm + edgeBalanceNorm)
+            .coerceIn(cal.boardTopNorm + cellHNorm * 0.2f, cal.boardTopNorm + cal.boardHeightNorm - cellHNorm * 0.2f)
 
         val startX = startNormX * screenWidth
         val startY = startNormY * screenHeight
@@ -324,7 +402,7 @@ class ScreenCaptureService : Service() {
             startY = startY,
             endX = endX,
             endY = endY,
-            durationMs = calibration.dragDurationMs
+            durationMs = cal.dragDurationMs
         )
     }
 
