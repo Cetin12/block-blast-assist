@@ -64,7 +64,7 @@ class ScreenCaptureService : Service() {
     private var autoLoopJob: Job? = null
     private var isExecutingTurn = false
 
-    // Kullaniciya ayar yaptirmadan hamle sonucuna gore otomatik ayarlanan ince Y kaymasi
+    // Kullanıcıya ayar yaptırmadan hamle sonucuna göre otomatik ayarlanan ince Y kayması
     private var runtimeLiftAdjustNorm = 0f
     private var retryDirectionSign = 1f
 
@@ -365,18 +365,18 @@ class ScreenCaptureService : Service() {
         val (startNormX, startNormY) = cal.traySlotCenterNorm(move.pieceSlotIndex)
         val (targetGridRow, targetGridCol) = move.targetPieceCenterGrid()
 
-        // Parcanin kendi satirsel yuksekligini bul (1..5 arasi)
+        // Parçanın kendi satır yüksekliğini bul (1..5 arası)
         val minR = move.piece.cells.minOfOrNull { it.row } ?: 0
         val maxR = move.piece.cells.maxOfOrNull { it.row } ?: 0
         val pieceRows = max(1, maxR - minR + 1)
 
-        // Uzun parcalarda (orn. 3 satir) sabit kaldirma payi ust/alt satiri kaydirabilir;
-        // yukseklik arttikca kaldirma payini kademeli azaltip parca merkezini koruruz.
+        // Uzun parçalarda sabit kaldırma payı üst/alt satırı kaydırabilir;
+        // yükseklik arttıkça kaldırma payını kademeli azaltıp parça merkezini koruruz.
         val heightScale = (1f - ((pieceRows - 1) * 0.16f)).coerceIn(0.42f, 1f)
         val effectiveLiftNorm = (cal.dragLiftOffsetNorm * heightScale + runtimeLiftAdjustNorm)
             .coerceIn(-0.08f, 0.14f)
 
-        // Ust veya alt satira yaklasirken asiri yukari/asagi tasmayi onleyen yumusak denge
+        // Üst veya alt satıra yaklaşırken aşırı yukarı/aşağı taşmayı önleyen yumuşak denge
         val rowRatio = (targetGridRow / max(1f, (n - 1).toFloat())).coerceIn(0f, 1f)
         val edgeBalanceNorm = (0.5f - rowRatio) * (cellHNorm * 0.18f)
 
@@ -386,11 +386,19 @@ class ScreenCaptureService : Service() {
         val rawPieceNormY = cal.boardTopNorm + targetGridRow * cellHNorm
 
         val endNormX = (boardCenterNormX + (rawEndNormX - boardCenterNormX) * cal.dragTravelGainX)
-            .coerceIn(cal.boardLeftNorm + cal.cellWidthNorm() * 0.2f, cal.boardLeftNorm + cal.boardWidthNorm - cal.cellWidthNorm() * 0.2f)
+            .coerceIn(
+                cal.boardLeftNorm + cal.cellWidthNorm() * 0.2f,
+                cal.boardLeftNorm + cal.boardWidthNorm - cal.cellWidthNorm() * 0.2f
+            )
 
-        val pieceTargetNormY = boardCenterNormY + (rawPieceNormY - boardCenterNormY) * cal.dragTravelGainY
+        val pieceTargetNormY =
+            boardCenterNormY + (rawPieceNormY - boardCenterNormY) * cal.dragTravelGainY
+
         val endNormY = (pieceTargetNormY + effectiveLiftNorm + edgeBalanceNorm)
-            .coerceIn(cal.boardTopNorm + cellHNorm * 0.2f, cal.boardTopNorm + cal.boardHeightNorm - cellHNorm * 0.2f)
+            .coerceIn(
+                cal.boardTopNorm + cellHNorm * 0.2f,
+                cal.boardTopNorm + cal.boardHeightNorm - cellHNorm * 0.2f
+            )
 
         val startX = startNormX * screenWidth
         val startY = startNormY * screenHeight
