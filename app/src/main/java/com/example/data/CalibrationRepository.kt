@@ -32,6 +32,7 @@ class CalibrationRepository(private val context: Context) {
         val DRAG_LIFT_OFFSET = floatPreferencesKey("drag_lift_offset")
         val DRAG_DURATION_MS = longPreferencesKey("drag_duration_ms")
         val DRAG_TRAVEL_GAIN_X = floatPreferencesKey("drag_travel_gain_x")
+        val DRAG_TRAVEL_GAIN_Y = floatPreferencesKey("drag_travel_gain_y")
         val SETTLE_DELAY_MS = longPreferencesKey("settle_delay_ms")
         val AUTO_PLAY = booleanPreferencesKey("auto_play")
         val GHOST_PREVIEW = booleanPreferencesKey("ghost_preview")
@@ -53,6 +54,7 @@ class CalibrationRepository(private val context: Context) {
             dragLiftOffsetNorm = prefs[Keys.DRAG_LIFT_OFFSET] ?: d.dragLiftOffsetNorm,
             dragDurationMs = prefs[Keys.DRAG_DURATION_MS] ?: d.dragDurationMs,
             dragTravelGainX = prefs[Keys.DRAG_TRAVEL_GAIN_X] ?: d.dragTravelGainX,
+            dragTravelGainY = prefs[Keys.DRAG_TRAVEL_GAIN_Y] ?: d.dragTravelGainY,
             settleDelayMs = prefs[Keys.SETTLE_DELAY_MS] ?: d.settleDelayMs,
             autoPlayEnabled = prefs[Keys.AUTO_PLAY] ?: d.autoPlayEnabled,
             showGhostPreview = prefs[Keys.GHOST_PREVIEW] ?: d.showGhostPreview,
@@ -75,6 +77,7 @@ class CalibrationRepository(private val context: Context) {
             prefs[Keys.DRAG_LIFT_OFFSET] = clean.dragLiftOffsetNorm
             prefs[Keys.DRAG_DURATION_MS] = clean.dragDurationMs
             prefs[Keys.DRAG_TRAVEL_GAIN_X] = clean.dragTravelGainX
+            prefs[Keys.DRAG_TRAVEL_GAIN_Y] = clean.dragTravelGainY
             prefs[Keys.SETTLE_DELAY_MS] = clean.settleDelayMs
             prefs[Keys.AUTO_PLAY] = clean.autoPlayEnabled
             prefs[Keys.GHOST_PREVIEW] = clean.showGhostPreview
