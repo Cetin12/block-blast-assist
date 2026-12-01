@@ -403,11 +403,22 @@ fun CalibrationScreen(
                     label = "Parmak Dikey Telafisi (Blok Yukarı Kayması)",
                     valueText = "%${(calibration.dragLiftOffsetNorm * 100).roundToInt()}",
                     value = calibration.dragLiftOffsetNorm,
-                    range = 0.0f..0.16f,
+                    range = 0.0f..0.30f,
                     step = 0.005f,
                     accent = EmeraldPulse,
                     onValueChange = { v -> onUpdateCalibration { it.copy(dragLiftOffsetNorm = v) } },
                     testTag = "drag_lift_slider"
+                )
+
+                PrecisionStepperSlider(
+                    label = "Yatay Mesafe Düzeltmesi (Fazla Kayıyorsa Azalt)",
+                    valueText = String.format("%.0f%%", calibration.dragTravelGainX * 100),
+                    value = calibration.dragTravelGainX,
+                    range = 0.80f..1.15f,
+                    step = 0.01f,
+                    accent = EmeraldPulse,
+                    onValueChange = { v -> onUpdateCalibration { it.copy(dragTravelGainX = v) } },
+                    testTag = "drag_gain_x_slider"
                 )
 
                 PrecisionStepperSlider(
