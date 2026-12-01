@@ -30,6 +30,7 @@ import com.example.R
 import com.example.data.CalibrationRepository
 import com.example.engine.BlockBlastSolver
 import com.example.engine.ScreenBoardAnalyzer
+import com.example.model.BitBoard
 import com.example.model.BoardAnalysisSnapshot
 import com.example.model.BoardCalibration
 import com.example.model.PlannedMove
@@ -43,7 +44,9 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.roundToInt
 
 class ScreenCaptureService : Service() {
 
@@ -63,10 +66,6 @@ class ScreenCaptureService : Service() {
 
     private var autoLoopJob: Job? = null
     private var isExecutingTurn = false
-
-    // Kullanıcıya ayar yaptırmadan hamle sonucuna göre otomatik ayarlanan ince Y kayması
-    private var runtimeLiftAdjustNorm = 0f
-    private var retryDirectionSign = 1f
 
     private val projectionCallback = object : MediaProjection.Callback() {
         override fun onStop() {
@@ -279,45 +278,22 @@ class ScreenCaptureService : Service() {
         isExecutingTurn = true
         return try {
             var playedCount = 0
-            var currentOccupied = analyzed.board.occupiedCount()
-
             for (move in solveResult.moves) {
                 if (!serviceScope.isActive) break
-
-                val gestureSent = dispatchMoveGesture(accService, move, calibration)
-                if (!gestureSent) break
-
-                delay(calibration.settleDelayMs)
-
-                val postState = inspectPostMoveBoard(calibration)
-                val pieceCellsCount = move.piece.cells.size
-
-                if (postState != null) {
-                    val didPlace = postState.occupiedCount > currentOccupied ||
-                        postState.remainingPiecesCount < activePiecesCount
-
-                    if (!didPlace) {
-                        val stepNorm = (calibration.cellHeightNorm() * 0.14f).coerceIn(0.002f, 0.015f)
-                        runtimeLiftAdjustNorm = (runtimeLiftAdjustNorm + retryDirectionSign * stepNorm)
-                            .coerceIn(-0.08f, 0.08f)
-                        retryDirectionSign = -retryDirectionSign
-
-                        val retrySent = dispatchMoveGesture(accService, move, calibration)
-                        if (retrySent) {
-                            delay(calibration.settleDelayMs)
-                            val retryState = inspectPostMoveBoard(calibration)
-                            currentOccupied = retryState?.occupiedCount ?: (currentOccupied + pieceCellsCount)
-                        }
-                    } else {
-                        currentOccupied = postState.occupiedCount
-                    }
-                } else {
-                    currentOccupied += pieceCellsCount
-                }
-
+                val liveCalibration = AutomationBus.currentCalibration.value
+                val ok = dispatchMoveGesture(accService, move, liveCalibration)
+                if (!ok) break
                 playedCount++
-            }
+                delay(liveCalibration.settleDelayMs)
 
+                // Hamleden sonra parçanın gerçekten planlanan yere oturup oturmadığını kontrol et
+                val landing = verifyLanding(move)
+                learnFromLanding(move, landing)
+                if (landing.status == LandingStatus.SHIFTED || landing.status == LandingStatus.UNCHANGED) {
+                    AutomationBus.setStatus("Parça beklenen yere oturmadı • yeniden planlanıyor")
+                    break
+                }
+            }
             if (playedCount > 0) {
                 AutomationBus.recordTurnExecuted(
                     movesCount = playedCount,
@@ -332,24 +308,205 @@ class ScreenCaptureService : Service() {
         }
     }
 
-    private data class PostMoveBoardState(
-        val occupiedCount: Int,
-        val remainingPiecesCount: Int
+    private enum class LandingStatus { MATCHED, SHIFTED, UNCHANGED, UNKNOWN }
+
+    private data class LandingResult(
+        val status: LandingStatus,
+        val dRow: Int = 0,
+        val dCol: Int = 0
     )
 
-    private suspend fun inspectPostMoveBoard(calibration: BoardCalibration): PostMoveBoardState? {
-        val bitmap = captureLatestBitmap() ?: return null
-        return try {
-            val frame = withContext(Dispatchers.Default) {
-                analyzer.analyze(bitmap, calibration)
+    private data class LandingObservation(
+        val pRow: Float,
+        val pCol: Float,
+        val eRow: Int,
+        val eCol: Int,
+        val gainX: Float,
+        val gainY: Float,
+        val lift: Float,
+        val offsetX: Float
+    )
+
+    private val landingObservations = ArrayList<LandingObservation>()
+
+    private fun boardDistance(a: BitBoard, b: BitBoard): Int =
+        java.lang.Long.bitCount(a.lo xor b.lo) + java.lang.Long.bitCount(a.hi xor b.hi)
+
+    private fun placePiece(board: BitBoard, move: PlannedMove, dRow: Int, dCol: Int): BitBoard? {
+        val n = board.gridSize
+        var result = board
+        for (cell in move.piece.cells) {
+            val r = move.targetRow + dRow + cell.row
+            val c = move.targetCol + dCol + cell.col
+            if (r < 0 || c < 0 || r >= n || c >= n) return null
+            if (result.isOccupied(r, c)) return null
+            result = result.withCell(r, c, true)
+        }
+        return result
+    }
+
+    /**
+     * Hamleden sonra ekranı okuyup parçanın hangi hücreye oturduğunu bulur.
+     * Satır silen hamleler animasyon yüzünden doğrulanmaz (UNKNOWN).
+     */
+    private suspend fun verifyLanding(move: PlannedMove): LandingResult {
+        if (move.clearedRows.isNotEmpty() || move.clearedCols.isNotEmpty()) {
+            return LandingResult(LandingStatus.UNKNOWN)
+        }
+        val bitmap = captureLatestBitmap() ?: return LandingResult(LandingStatus.UNKNOWN)
+        val calibration = AutomationBus.currentCalibration.value
+        val after = try {
+            withContext(Dispatchers.Default) {
+                analyzer.analyze(bitmap, calibration).board
             }
-            PostMoveBoardState(
-                occupiedCount = frame.board.occupiedCount(),
-                remainingPiecesCount = frame.trayPieces.count { it != null }
-            )
         } finally {
             bitmap.recycle()
         }
+        if (after.gridSize != move.boardBefore.gridSize) {
+            return LandingResult(LandingStatus.UNKNOWN)
+        }
+
+        var bestDist = Int.MAX_VALUE
+        var secondDist = Int.MAX_VALUE
+        var bestResult = LandingResult(LandingStatus.UNKNOWN)
+
+        fun consider(candidate: BitBoard, result: LandingResult) {
+            val d = boardDistance(after, candidate)
+            if (d < bestDist) {
+                secondDist = bestDist
+                bestDist = d
+                bestResult = result
+            } else if (d < secondDist) {
+                secondDist = d
+            }
+        }
+
+        consider(move.boardAfterClear, LandingResult(LandingStatus.MATCHED))
+        consider(move.boardBefore, LandingResult(LandingStatus.UNCHANGED))
+        for (dr in -3..3) {
+            for (dc in -3..3) {
+                if (dr == 0 && dc == 0) continue
+                val candidate = placePiece(move.boardBefore, move, dr, dc) ?: continue
+                consider(candidate, LandingResult(LandingStatus.SHIFTED, dr, dc))
+            }
+        }
+
+        val tolerance = if (move.piece.cellCount >= 3) 1 else 0
+        val accepted = bestDist == 0 || (bestDist <= tolerance && secondDist - bestDist >= 2)
+        return if (accepted) bestResult else LandingResult(LandingStatus.UNKNOWN)
+    }
+
+    private fun fitLine(ps: List<Float>, es: List<Float>): Pair<Float, Float>? {
+        val n = ps.size
+        if (n < 2) return null
+        val meanP = ps.sum() / n
+        val meanE = es.sum() / n
+        var varP = 0f
+        var cov = 0f
+        for (i in 0 until n) {
+            val dp = ps[i] - meanP
+            varP += dp * dp
+            cov += dp * (es[i] - meanE)
+        }
+        varP /= n
+        cov /= n
+        if (varP < 0.8f) return null
+        val slope = cov / varP
+        val intercept = meanE - slope * meanP
+        return slope to intercept
+    }
+
+    private fun sameParams(o: LandingObservation, c: BoardCalibration): Boolean =
+        abs(o.gainX - c.dragTravelGainX) < 1e-4f &&
+            abs(o.gainY - c.dragTravelGainY) < 1e-4f &&
+            abs(o.lift - c.dragLiftOffsetNorm) < 1e-4f &&
+            abs(o.offsetX - c.dragOffsetXNorm) < 1e-4f
+
+    /**
+     * Gözlenen kaymalardan (hücre cinsinden) mesafe düzeltmesini ve sabit kaymayı otomatik öğrenir.
+     * Hata modeli: hata = eğim * (hedefin tahta merkezine uzaklığı) + sabit.
+     */
+    private suspend fun learnFromLanding(move: PlannedMove, landing: LandingResult) {
+        val cal = AutomationBus.currentCalibration.value
+        if (!cal.autoTuneEnabled) {
+            landingObservations.clear()
+            return
+        }
+        if (landing.status != LandingStatus.MATCHED && landing.status != LandingStatus.SHIFTED) return
+
+        val n = cal.gridSize
+        val (centerRow, centerCol) = move.targetPieceCenterGrid()
+        landingObservations.add(
+            LandingObservation(
+                pRow = centerRow - n / 2f,
+                pCol = centerCol - n / 2f,
+                eRow = landing.dRow,
+                eCol = landing.dCol,
+                gainX = cal.dragTravelGainX,
+                gainY = cal.dragTravelGainY,
+                lift = cal.dragLiftOffsetNorm,
+                offsetX = cal.dragOffsetXNorm
+            )
+        )
+        landingObservations.retainAll { sameParams(it, cal) }
+        while (landingObservations.size > 24) landingObservations.removeAt(0)
+        if (landingObservations.size < 6) return
+
+        if (landingObservations.all { it.eRow == 0 && it.eCol == 0 }) {
+            landingObservations.clear()
+            return
+        }
+
+        val damp = 0.8f
+        var gainX = cal.dragTravelGainX
+        var gainY = cal.dragTravelGainY
+        var lift = cal.dragLiftOffsetNorm
+        var offsetX = cal.dragOffsetXNorm
+        var changed = false
+
+        val rowFit = fitLine(
+            landingObservations.map { it.pRow },
+            landingObservations.map { it.eRow.toFloat() }
+        )
+        if (rowFit != null) {
+            val s = rowFit.first.coerceIn(-0.5f, 0.5f)
+            val a = rowFit.second.coerceIn(-2f, 2f)
+            gainY = (cal.dragTravelGainY / (1f + damp * s)).coerceIn(0.55f, 1.20f)
+            lift = (cal.dragLiftOffsetNorm -
+                damp * a * cal.cellHeightNorm() * cal.dragTravelGainY / max(0.5f, 1f + s)
+                ).coerceIn(0f, 0.30f)
+            changed = true
+        }
+
+        val colFit = fitLine(
+            landingObservations.map { it.pCol },
+            landingObservations.map { it.eCol.toFloat() }
+        )
+        if (colFit != null) {
+            val s = colFit.first.coerceIn(-0.5f, 0.5f)
+            val a = colFit.second.coerceIn(-2f, 2f)
+            gainX = (cal.dragTravelGainX / (1f + damp * s)).coerceIn(0.55f, 1.20f)
+            offsetX = (cal.dragOffsetXNorm -
+                damp * a * cal.cellWidthNorm() * cal.dragTravelGainX / max(0.5f, 1f + s)
+                ).coerceIn(-0.08f, 0.08f)
+            changed = true
+        }
+
+        if (!changed) return
+
+        val updated = cal.copy(
+            dragTravelGainX = gainX,
+            dragTravelGainY = gainY,
+            dragLiftOffsetNorm = lift,
+            dragOffsetXNorm = offsetX
+        ).clamped()
+        landingObservations.clear()
+        AutomationBus.updateCalibration(updated)
+        CalibrationRepository.getInstance(this).saveCalibration(updated)
+        AutomationBus.setStatus(
+            "Otomatik ayar güncellendi • Dikey %${(updated.dragTravelGainY * 100).roundToInt()} " +
+                "• Yatay %${(updated.dragTravelGainX * 100).roundToInt()}"
+        )
     }
 
     private suspend fun dispatchMoveGesture(
@@ -358,47 +515,19 @@ class ScreenCaptureService : Service() {
         calibration: BoardCalibration
     ): Boolean {
         updateScreenMetrics()
-        val cal = calibration.clamped()
-        val n = cal.gridSize.coerceIn(6, 10)
-        val cellHNorm = cal.cellHeightNorm()
-
-        val (startNormX, startNormY) = cal.traySlotCenterNorm(move.pieceSlotIndex)
+        val (startNormX, startNormY) = calibration.traySlotCenterNorm(move.pieceSlotIndex)
         val (targetGridRow, targetGridCol) = move.targetPieceCenterGrid()
 
-        // Parçanın kendi satır yüksekliğini bul (1..5 arası)
-        val minR = move.piece.cells.minOfOrNull { it.row } ?: 0
-        val maxR = move.piece.cells.maxOfOrNull { it.row } ?: 0
-        val pieceRows = max(1, maxR - minR + 1)
-
-        // Uzun parçalarda sabit kaldırma payı üst/alt satırı kaydırabilir;
-        // yükseklik arttıkça kaldırma payını kademeli azaltıp parça merkezini koruruz.
-        val heightScale = (1f - ((pieceRows - 1) * 0.16f)).coerceIn(0.42f, 1f)
-        val effectiveLiftNorm = (cal.dragLiftOffsetNorm * heightScale + runtimeLiftAdjustNorm)
-            .coerceIn(-0.08f, 0.14f)
-
-        // Üst veya alt satıra yaklaşırken aşırı yukarı/aşağı taşmayı önleyen yumuşak denge
-        val rowRatio = (targetGridRow / max(1f, (n - 1).toFloat())).coerceIn(0f, 1f)
-        val edgeBalanceNorm = (0.5f - rowRatio) * (cellHNorm * 0.18f)
-
-        val boardCenterNormX = cal.boardLeftNorm + cal.boardWidthNorm / 2f
-        val boardCenterNormY = cal.boardTopNorm + cal.boardHeightNorm / 2f
-        val rawEndNormX = cal.boardLeftNorm + targetGridCol * cal.cellWidthNorm()
-        val rawPieceNormY = cal.boardTopNorm + targetGridRow * cellHNorm
-
-        val endNormX = (boardCenterNormX + (rawEndNormX - boardCenterNormX) * cal.dragTravelGainX)
-            .coerceIn(
-                cal.boardLeftNorm + cal.cellWidthNorm() * 0.2f,
-                cal.boardLeftNorm + cal.boardWidthNorm - cal.cellWidthNorm() * 0.2f
-            )
-
-        val pieceTargetNormY =
-            boardCenterNormY + (rawPieceNormY - boardCenterNormY) * cal.dragTravelGainY
-
-        val endNormY = (pieceTargetNormY + effectiveLiftNorm + edgeBalanceNorm)
-            .coerceIn(
-                cal.boardTopNorm + cellHNorm * 0.2f,
-                cal.boardTopNorm + cal.boardHeightNorm - cellHNorm * 0.2f
-            )
+        // Düzeltme tahtanın merkezine göre uygulanır: kenarlara giderken fazla kayma azaltılır
+        val boardCenterNormX = calibration.boardLeftNorm + calibration.boardWidthNorm / 2f
+        val boardCenterNormY = calibration.boardTopNorm + calibration.boardHeightNorm / 2f
+        val rawEndNormX = calibration.boardLeftNorm + targetGridCol * calibration.cellWidthNorm()
+        val rawPieceNormY = calibration.boardTopNorm + targetGridRow * calibration.cellHeightNorm()
+        val endNormX = boardCenterNormX + (rawEndNormX - boardCenterNormX) * calibration.dragTravelGainX +
+            calibration.dragOffsetXNorm
+        val pieceTargetNormY = boardCenterNormY + (rawPieceNormY - boardCenterNormY) * calibration.dragTravelGainY
+        // Finger stays below the lifted piece by dragLiftOffsetNorm
+        val endNormY = (pieceTargetNormY + calibration.dragLiftOffsetNorm).coerceIn(0.05f, 0.96f)
 
         val startX = startNormX * screenWidth
         val startY = startNormY * screenHeight
@@ -410,7 +539,7 @@ class ScreenCaptureService : Service() {
             startY = startY,
             endX = endX,
             endY = endY,
-            durationMs = cal.dragDurationMs
+            durationMs = calibration.dragDurationMs
         )
     }
 
