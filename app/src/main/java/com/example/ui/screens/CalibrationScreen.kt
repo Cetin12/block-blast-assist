@@ -411,7 +411,7 @@ fun CalibrationScreen(
                 )
 
                 PrecisionStepperSlider(
-                    label = "Yatay Mesafe Düzeltmesi (Fazla Kayıyorsa Azalt)",
+                    label = "Yatay Mesafe Düzeltmesi (Sağ/Sol Fazla Kayıyorsa Azalt)",
                     valueText = String.format("%.0f%%", calibration.dragTravelGainX * 100),
                     value = calibration.dragTravelGainX,
                     range = 0.80f..1.15f,
@@ -419,6 +419,17 @@ fun CalibrationScreen(
                     accent = EmeraldPulse,
                     onValueChange = { v -> onUpdateCalibration { it.copy(dragTravelGainX = v) } },
                     testTag = "drag_gain_x_slider"
+                )
+
+                PrecisionStepperSlider(
+                    label = "Dikey Mesafe Düzeltmesi (Üst/Alt Fazla Kayıyorsa Azalt)",
+                    valueText = String.format("%.0f%%", calibration.dragTravelGainY * 100),
+                    value = calibration.dragTravelGainY,
+                    range = 0.80f..1.15f,
+                    step = 0.01f,
+                    accent = EmeraldPulse,
+                    onValueChange = { v -> onUpdateCalibration { it.copy(dragTravelGainY = v) } },
+                    testTag = "drag_gain_y_slider"
                 )
 
                 PrecisionStepperSlider(
