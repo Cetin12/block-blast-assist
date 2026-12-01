@@ -1,0 +1,8 @@
+<resources>
+    <string name="app_name">BlokAsistan</string>
+    <string name="accessibility_service_description">Block Blast tahtasını analiz ettikten sonra belirlenen en yüksek skorlu hamleleri otomatik olarak sürükleyip bırakmak için dokunma hareketi gerçekleştirir.</string>
+    <string name="notification_channel_name">Gerçek Zamanlı Ekran Analizi</string>
+    <string name="notification_channel_desc">Block Blast otomasyon aracının ekran okuma ve katman servisini aktif tutar.</string>
+    <string name="notification_title">BlokAsistan Aktif</string>
+    <string name="notification_body">Tahta analizi ve otomasyon katmanı çalışmaya hazır.</string>
+</resources>

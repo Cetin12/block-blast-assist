@@ -1,0 +1,6 @@
+{
+  "name": "BlokAsistan",
+  "description": "Block Blast oyunu için gerçek zamanlı ekran analizi, en yüksek skor hamle hesaplama ve otomatik oynatma aracı.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
