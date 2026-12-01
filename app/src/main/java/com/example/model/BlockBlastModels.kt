@@ -18,6 +18,12 @@ data class BoardCalibration(
     val dragTravelGainX: Float = 1.0f,
     val dragTravelGainY: Float = 1.0f,
     val dragOffsetXNorm: Float = 0.0f,
+    val traySlot0OffsetXNorm: Float = 0.0f,
+    val traySlot1OffsetXNorm: Float = 0.0f,
+    val traySlot2OffsetXNorm: Float = 0.0f,
+    val traySlot0OffsetYNorm: Float = 0.0f,
+    val traySlot1OffsetYNorm: Float = 0.0f,
+    val traySlot2OffsetYNorm: Float = 0.0f,
     val autoTuneEnabled: Boolean = true,
     val settleDelayMs: Long = 380L,
     val autoPlayEnabled: Boolean = true,
@@ -26,6 +32,36 @@ data class BoardCalibration(
 ) {
     fun cellWidthNorm(): Float = boardWidthNorm / gridSize.coerceAtLeast(1)
     fun cellHeightNorm(): Float = boardHeightNorm / gridSize.coerceAtLeast(1)
+
+    fun traySlotOffsetXNorm(slotIndex: Int): Float = when (slotIndex.coerceIn(0, 2)) {
+        0 -> traySlot0OffsetXNorm
+        1 -> traySlot1OffsetXNorm
+        else -> traySlot2OffsetXNorm
+    }
+
+    fun traySlotOffsetYNorm(slotIndex: Int): Float = when (slotIndex.coerceIn(0, 2)) {
+        0 -> traySlot0OffsetYNorm
+        1 -> traySlot1OffsetYNorm
+        else -> traySlot2OffsetYNorm
+    }
+
+    fun withTraySlotOffsetX(slotIndex: Int, offset: Float): BoardCalibration {
+        val safeOffset = offset.coerceIn(-0.12f, 0.12f)
+        return when (slotIndex.coerceIn(0, 2)) {
+            0 -> copy(traySlot0OffsetXNorm = safeOffset)
+            1 -> copy(traySlot1OffsetXNorm = safeOffset)
+            else -> copy(traySlot2OffsetXNorm = safeOffset)
+        }
+    }
+
+    fun withTraySlotOffsetY(slotIndex: Int, offset: Float): BoardCalibration {
+        val safeOffset = offset.coerceIn(-0.12f, 0.12f)
+        return when (slotIndex.coerceIn(0, 2)) {
+            0 -> copy(traySlot0OffsetYNorm = safeOffset)
+            1 -> copy(traySlot1OffsetYNorm = safeOffset)
+            else -> copy(traySlot2OffsetYNorm = safeOffset)
+        }
+    }
 
     fun cellCenterNorm(row: Int, col: Int): Pair<Float, Float> {
         val cw = cellWidthNorm()
@@ -36,10 +72,11 @@ data class BoardCalibration(
     }
 
     fun traySlotCenterNorm(slotIndex: Int): Pair<Float, Float> {
+        val safeSlot = slotIndex.coerceIn(0, 2)
         val usableWidth = (1f - 2f * trayHorizontalPaddingNorm).coerceAtLeast(0.2f)
         val slotW = usableWidth / 3f
-        val cx = trayHorizontalPaddingNorm + (slotIndex.coerceIn(0, 2) + 0.5f) * slotW
-        val cy = trayTopNorm + trayHeightNorm * 0.5f
+        val cx = (trayHorizontalPaddingNorm + (safeSlot + 0.5f) * slotW) + traySlotOffsetXNorm(safeSlot)
+        val cy = trayTopNorm + trayHeightNorm * 0.5f + traySlotOffsetYNorm(safeSlot)
         return cx to cy
     }
 
@@ -65,6 +102,12 @@ data class BoardCalibration(
             dragTravelGainX = dragTravelGainX.coerceIn(0.55f, 1.20f),
             dragTravelGainY = dragTravelGainY.coerceIn(0.55f, 1.20f),
             dragOffsetXNorm = dragOffsetXNorm.coerceIn(-0.08f, 0.08f),
+            traySlot0OffsetXNorm = traySlot0OffsetXNorm.coerceIn(-0.12f, 0.12f),
+            traySlot1OffsetXNorm = traySlot1OffsetXNorm.coerceIn(-0.12f, 0.12f),
+            traySlot2OffsetXNorm = traySlot2OffsetXNorm.coerceIn(-0.12f, 0.12f),
+            traySlot0OffsetYNorm = traySlot0OffsetYNorm.coerceIn(-0.12f, 0.12f),
+            traySlot1OffsetYNorm = traySlot1OffsetYNorm.coerceIn(-0.12f, 0.12f),
+            traySlot2OffsetYNorm = traySlot2OffsetYNorm.coerceIn(-0.12f, 0.12f),
             settleDelayMs = settleDelayMs.coerceIn(180L, 900L),
             comboFocusWeight = comboFocusWeight.coerceIn(0.5f, 2.5f)
         )
@@ -101,23 +144,12 @@ data class BlockPiece(
     }
 }
 
-/**
- * Supports boards up to 10x10 (100 bits) using two 64-bit longs with zero heap allocations
- * during search tree expansion.
- */
 @Immutable
-data class BitBoard(
-    val gridSize: Int = 8,
-    val lo: Long = 0L,
-    val hi: Long = 0L
-) {
+data class BitBoard(val gridSize: Int = 8, val lo: Long = 0L, val hi: Long = 0L) {
     fun isOccupied(row: Int, col: Int): Boolean {
         val idx = row * gridSize + col
-        return if (idx < 64) {
-            ((lo ushr idx) and 1L) != 0L
-        } else {
-            ((hi ushr (idx - 64)) and 1L) != 0L
-        }
+        return if (idx < 64) ((lo ushr idx) and 1L) != 0L
+        else ((hi ushr (idx - 64)) and 1L) != 0L
     }
 
     fun withCell(row: Int, col: Int, occupied: Boolean): BitBoard {
@@ -132,9 +164,7 @@ data class BitBoard(
     }
 
     fun occupiedCount(): Int = java.lang.Long.bitCount(lo) + java.lang.Long.bitCount(hi)
-
     fun isEmpty(): Boolean = lo == 0L && hi == 0L
-
     fun toBooleanGrid(): List<List<Boolean>> = List(gridSize) { r ->
         List(gridSize) { c -> isOccupied(r, c) }
     }
@@ -171,10 +201,6 @@ data class PlannedMove(
     val boardBefore: BitBoard,
     val boardAfterClear: BitBoard
 ) {
-    /**
-     * Center cell coordinate (in board row/col float space) corresponding to the piece's center
-     * so dragging from the tray slot center lands the piece accurately at (targetRow, targetCol).
-     */
     fun targetPieceCenterGrid(): Pair<Float, Float> {
         val centerCol = targetCol + piece.cols / 2f
         val centerRow = targetRow + piece.rows / 2f
@@ -216,7 +242,6 @@ object PieceCatalog {
         BlockPiece(id = id, name = name, cells = coords.map { CellOffset(it.first, it.second) }, colorIndex = color).normalized()
 
     val allPieces: List<BlockPiece> = listOf(
-        // Singles & Lines
         p("dot_1x1", "1×1 Tekli", 0, 0 to 0),
         p("line_1x2", "1×2 Yatay", 1, 0 to 0, 0 to 1),
         p("line_2x1", "2×1 Dikey", 1, 0 to 0, 1 to 0),
@@ -226,38 +251,26 @@ object PieceCatalog {
         p("line_4x1", "4×1 Dikey", 3, 0 to 0, 1 to 0, 2 to 0, 3 to 0),
         p("line_1x5", "1×5 Yatay", 4, 0 to 0, 0 to 1, 0 to 2, 0 to 3, 0 to 4),
         p("line_5x1", "5×1 Dikey", 4, 0 to 0, 1 to 0, 2 to 0, 3 to 0, 4 to 0),
-
-        // Squares & Rectangles
         p("sq_2x2", "2×2 Kare", 1, 0 to 0, 0 to 1, 1 to 0, 1 to 1),
         p("sq_3x3", "3×3 Büyük Kare", 3, 0 to 0, 0 to 1, 0 to 2, 1 to 0, 1 to 1, 1 to 2, 2 to 0, 2 to 1, 2 to 2),
         p("rect_2x3", "2×3 Dikdörtgen", 5, 0 to 0, 0 to 1, 0 to 2, 1 to 0, 1 to 1, 1 to 2),
         p("rect_3x2", "3×2 Dikdörtgen", 5, 0 to 0, 0 to 1, 1 to 0, 1 to 1, 2 to 0, 2 to 1),
-
-        // Small L-shapes (2x2)
         p("l2_tl", "2×2 L (Sol Üst)", 2, 0 to 0, 0 to 1, 1 to 0),
         p("l2_tr", "2×2 L (Sağ Üst)", 2, 0 to 0, 0 to 1, 1 to 1),
         p("l2_bl", "2×2 L (Sol Alt)", 2, 0 to 0, 1 to 0, 1 to 1),
         p("l2_br", "2×2 L (Sağ Alt)", 2, 0 to 1, 1 to 0, 1 to 1),
-
-        // Big L-shapes (3x3)
         p("l3_bl", "3×3 L (Sol Alt)", 0, 0 to 0, 1 to 0, 2 to 0, 2 to 1, 2 to 2),
         p("l3_br", "3×3 L (Sağ Alt)", 0, 0 to 2, 1 to 2, 2 to 0, 2 to 1, 2 to 2),
         p("l3_tl", "3×3 L (Sol Üst)", 0, 0 to 0, 0 to 1, 0 to 2, 1 to 0, 2 to 0),
         p("l3_tr", "3×3 L (Sağ Üst)", 0, 0 to 0, 0 to 1, 0 to 2, 1 to 2, 2 to 2),
-
-        // J/L 3x2 shapes
         p("j_1", "3×2 J (Alt)", 4, 0 to 0, 1 to 0, 2 to 0, 2 to 1),
         p("j_2", "3×2 J (Ters)", 4, 0 to 1, 1 to 1, 2 to 0, 2 to 1),
         p("j_3", "2×3 L (Yatay)", 4, 0 to 0, 0 to 1, 0 to 2, 1 to 0),
         p("j_4", "2×3 L (Sağ)", 4, 0 to 0, 0 to 1, 0 to 2, 1 to 2),
-
-        // T-shapes
         p("t_up", "T (Yukarı)", 5, 0 to 1, 1 to 0, 1 to 1, 1 to 2),
         p("t_down", "T (Aşağı)", 5, 0 to 0, 0 to 1, 0 to 2, 1 to 1),
         p("t_left", "T (Sol)", 5, 0 to 1, 1 to 0, 1 to 1, 2 to 1),
         p("t_right", "T (Sağ)", 5, 0 to 0, 1 to 0, 1 to 1, 2 to 0),
-
-        // Z / S shapes
         p("z_h", "Z (Yatay)", 3, 0 to 0, 0 to 1, 1 to 1, 1 to 2),
         p("s_h", "S (Yatay)", 3, 0 to 1, 0 to 2, 1 to 0, 1 to 1),
         p("z_v", "Z (Dikey)", 3, 0 to 1, 1 to 0, 1 to 1, 2 to 0),

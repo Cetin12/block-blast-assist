@@ -45,11 +45,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.abs
-import kotlin.math.max
 import kotlin.math.roundToInt
 
 class ScreenCaptureService : Service() {
-
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -83,15 +81,11 @@ class ScreenCaptureService : Service() {
         createNotificationChannel()
         updateScreenMetrics()
 
-        // Keep AutomationBus calibration synced with DataStore
         val repo = CalibrationRepository.getInstance(this)
         serviceScope.launch {
-            repo.calibrationFlow.collectLatest { cal ->
-                AutomationBus.updateCalibration(cal)
-            }
+            repo.calibrationFlow.collectLatest { cal -> AutomationBus.updateCalibration(cal) }
         }
 
-        // Listen for manual commands from the floating overlay
         serviceScope.launch {
             AutomationBus.commands.collect { command ->
                 when (command) {
@@ -101,14 +95,11 @@ class ScreenCaptureService : Service() {
             }
         }
 
-        // Observe continuous auto-play toggle
         serviceScope.launch {
             AutomationBus.isAutoPlaying.collectLatest { playing ->
                 autoLoopJob?.cancel()
                 if (playing) {
-                    autoLoopJob = launch {
-                        runAutoPlayLoop()
-                    }
+                    autoLoopJob = launch { runAutoPlayLoop() }
                 }
             }
         }
@@ -140,8 +131,7 @@ class ScreenCaptureService : Service() {
         val dataIntent: Intent? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             intent?.getParcelableExtra(EXTRA_DATA_INTENT, Intent::class.java)
         } else {
-            @Suppress("DEPRECATION")
-            intent?.getParcelableExtra(EXTRA_DATA_INTENT)
+            @Suppress("DEPRECATION") intent?.getParcelableExtra(EXTRA_DATA_INTENT)
         } ?: AutomationBus.projectionDataIntent
 
         if (resultCode == Activity.RESULT_OK && dataIntent != null && mediaProjection == null) {
@@ -151,7 +141,6 @@ class ScreenCaptureService : Service() {
             AutomationBus.setStatus("Ekran yakalama izni eksik")
             stopSelf()
         }
-
         return START_NOT_STICKY
     }
 
@@ -196,9 +185,7 @@ class ScreenCaptureService : Service() {
             val didExecute = analyzeCurrentScreen(executeMoves = true)
             val delayMs = if (didExecute) {
                 AutomationBus.currentCalibration.value.settleDelayMs + 280L
-            } else {
-                320L
-            }
+            } else 320L
             delay(delayMs)
         }
     }
@@ -218,9 +205,7 @@ class ScreenCaptureService : Service() {
 
         val calibration = AutomationBus.currentCalibration.value
         val analyzed = try {
-            withContext(Dispatchers.Default) {
-                analyzer.analyze(bitmap, calibration)
-            }
+            withContext(Dispatchers.Default) { analyzer.analyze(bitmap, calibration) }
         } finally {
             bitmap.recycle()
         }
@@ -228,32 +213,18 @@ class ScreenCaptureService : Service() {
         val activePiecesCount = analyzed.trayPieces.count { it != null }
         if (activePiecesCount == 0) {
             AutomationBus.updateLatestAnalysis(
-                BoardAnalysisSnapshot(
-                    board = analyzed.board,
-                    detectedPieces = analyzed.trayPieces,
-                    solveResult = null,
-                    statusNote = "Alt tepside parça bekleniyor"
-                )
+                BoardAnalysisSnapshot(analyzed.board, analyzed.trayPieces, null, statusNote = "Alt tepside parça bekleniyor")
             )
             AutomationBus.setStatus("Parça bekleniyor • Tahta: ${analyzed.board.occupiedCount()} dolu")
             return false
         }
 
         val solveResult = withContext(Dispatchers.Default) {
-            solver.solve(
-                board = analyzed.board,
-                trayPieces = analyzed.trayPieces,
-                comboFocusWeight = calibration.comboFocusWeight
-            )
+            solver.solve(analyzed.board, analyzed.trayPieces, calibration.comboFocusWeight)
         }
 
         AutomationBus.updateLatestAnalysis(
-            BoardAnalysisSnapshot(
-                board = analyzed.board,
-                detectedPieces = analyzed.trayPieces,
-                solveResult = solveResult,
-                statusNote = analyzed.diagnosticMessage
-            )
+            BoardAnalysisSnapshot(analyzed.board, analyzed.trayPieces, solveResult, statusNote = analyzed.diagnosticMessage)
         )
 
         if (solveResult.isGameOver || solveResult.moves.isEmpty()) {
@@ -262,10 +233,7 @@ class ScreenCaptureService : Service() {
             return false
         }
 
-        AutomationBus.setStatus(
-            "En iyi ${solveResult.moves.size} hamle: +${solveResult.totalScoreGain} puan (${solveResult.solveTimeMs}ms)"
-        )
-
+        AutomationBus.setStatus("En iyi ${solveResult.moves.size} hamle: +${solveResult.totalScoreGain} puan (${solveResult.solveTimeMs}ms)")
         if (!executeMoves) return false
 
         val accService = BlockBlastAccessibilityService.instance
@@ -281,12 +249,10 @@ class ScreenCaptureService : Service() {
             for (move in solveResult.moves) {
                 if (!serviceScope.isActive) break
                 val liveCalibration = AutomationBus.currentCalibration.value
-                val ok = dispatchMoveGesture(accService, move, liveCalibration)
-                if (!ok) break
+                if (!dispatchMoveGesture(accService, move, liveCalibration)) break
                 playedCount++
                 delay(liveCalibration.settleDelayMs)
 
-                // Hamleden sonra parçanın gerçekten planlanan yere oturup oturmadığını kontrol et
                 val landing = verifyLanding(move)
                 learnFromLanding(move, landing)
                 if (landing.status == LandingStatus.SHIFTED || landing.status == LandingStatus.UNCHANGED) {
@@ -294,6 +260,7 @@ class ScreenCaptureService : Service() {
                     break
                 }
             }
+
             if (playedCount > 0) {
                 AutomationBus.recordTurnExecuted(
                     movesCount = playedCount,
@@ -317,14 +284,13 @@ class ScreenCaptureService : Service() {
     )
 
     private data class LandingObservation(
+        val slotIndex: Int,
         val pRow: Float,
         val pCol: Float,
         val eRow: Int,
         val eCol: Int,
-        val gainX: Float,
-        val gainY: Float,
-        val lift: Float,
-        val offsetX: Float
+        val offsetX: Float,
+        val offsetY: Float
     )
 
     private val landingObservations = ArrayList<LandingObservation>()
@@ -345,10 +311,6 @@ class ScreenCaptureService : Service() {
         return result
     }
 
-    /**
-     * Hamleden sonra ekranı okuyup parçanın hangi hücreye oturduğunu bulur.
-     * Satır silen hamleler animasyon yüzünden doğrulanmaz (UNKNOWN).
-     */
     private suspend fun verifyLanding(move: PlannedMove): LandingResult {
         if (move.clearedRows.isNotEmpty() || move.clearedCols.isNotEmpty()) {
             return LandingResult(LandingStatus.UNKNOWN)
@@ -356,15 +318,11 @@ class ScreenCaptureService : Service() {
         val bitmap = captureLatestBitmap() ?: return LandingResult(LandingStatus.UNKNOWN)
         val calibration = AutomationBus.currentCalibration.value
         val after = try {
-            withContext(Dispatchers.Default) {
-                analyzer.analyze(bitmap, calibration).board
-            }
+            withContext(Dispatchers.Default) { analyzer.analyze(bitmap, calibration).board }
         } finally {
             bitmap.recycle()
         }
-        if (after.gridSize != move.boardBefore.gridSize) {
-            return LandingResult(LandingStatus.UNKNOWN)
-        }
+        if (after.gridSize != move.boardBefore.gridSize) return LandingResult(LandingStatus.UNKNOWN)
 
         var bestDist = Int.MAX_VALUE
         var secondDist = Int.MAX_VALUE
@@ -396,36 +354,6 @@ class ScreenCaptureService : Service() {
         return if (accepted) bestResult else LandingResult(LandingStatus.UNKNOWN)
     }
 
-    private fun fitLine(ps: List<Float>, es: List<Float>): Pair<Float, Float>? {
-        val n = ps.size
-        if (n < 2) return null
-        val meanP = ps.sum() / n
-        val meanE = es.sum() / n
-        var varP = 0f
-        var cov = 0f
-        for (i in 0 until n) {
-            val dp = ps[i] - meanP
-            varP += dp * dp
-            cov += dp * (es[i] - meanE)
-        }
-        varP /= n
-        cov /= n
-        if (varP < 0.8f) return null
-        val slope = cov / varP
-        val intercept = meanE - slope * meanP
-        return slope to intercept
-    }
-
-    private fun sameParams(o: LandingObservation, c: BoardCalibration): Boolean =
-        abs(o.gainX - c.dragTravelGainX) < 1e-4f &&
-            abs(o.gainY - c.dragTravelGainY) < 1e-4f &&
-            abs(o.lift - c.dragLiftOffsetNorm) < 1e-4f &&
-            abs(o.offsetX - c.dragOffsetXNorm) < 1e-4f
-
-    /**
-     * Gözlenen kaymalardan (hücre cinsinden) mesafe düzeltmesini ve sabit kaymayı otomatik öğrenir.
-     * Hata modeli: hata = eğim * (hedefin tahta merkezine uzaklığı) + sabit.
-     */
     private suspend fun learnFromLanding(move: PlannedMove, landing: LandingResult) {
         val cal = AutomationBus.currentCalibration.value
         if (!cal.autoTuneEnabled) {
@@ -434,78 +362,47 @@ class ScreenCaptureService : Service() {
         }
         if (landing.status != LandingStatus.MATCHED && landing.status != LandingStatus.SHIFTED) return
 
+        val slot = move.pieceSlotIndex.coerceIn(0, 2)
         val n = cal.gridSize
         val (centerRow, centerCol) = move.targetPieceCenterGrid()
         landingObservations.add(
             LandingObservation(
+                slotIndex = slot,
                 pRow = centerRow - n / 2f,
                 pCol = centerCol - n / 2f,
                 eRow = landing.dRow,
                 eCol = landing.dCol,
-                gainX = cal.dragTravelGainX,
-                gainY = cal.dragTravelGainY,
-                lift = cal.dragLiftOffsetNorm,
-                offsetX = cal.dragOffsetXNorm
+                offsetX = cal.traySlotOffsetXNorm(slot),
+                offsetY = cal.traySlotOffsetYNorm(slot)
             )
         )
-        landingObservations.retainAll { sameParams(it, cal) }
-        while (landingObservations.size > 24) landingObservations.removeAt(0)
-        if (landingObservations.size < 6) return
 
+        landingObservations.retainAll { it.slotIndex == slot &&
+            abs(it.offsetX - cal.traySlotOffsetXNorm(slot)) < 1e-4f &&
+            abs(it.offsetY - cal.traySlotOffsetYNorm(slot)) < 1e-4f }
+        while (landingObservations.size > 24) landingObservations.removeAt(0)
+        if (landingObservations.size < 4) return
         if (landingObservations.all { it.eRow == 0 && it.eCol == 0 }) {
             landingObservations.clear()
             return
         }
 
-        val damp = 0.8f
-        var gainX = cal.dragTravelGainX
-        var gainY = cal.dragTravelGainY
-        var lift = cal.dragLiftOffsetNorm
-        var offsetX = cal.dragOffsetXNorm
-        var changed = false
+        val meanRowError = landingObservations.map { it.eRow.toFloat() }.average().toFloat()
+        val meanColError = landingObservations.map { it.eCol.toFloat() }.average().toFloat()
 
-        val rowFit = fitLine(
-            landingObservations.map { it.pRow },
-            landingObservations.map { it.eRow.toFloat() }
-        )
-        if (rowFit != null) {
-            val s = rowFit.first.coerceIn(-0.5f, 0.5f)
-            val a = rowFit.second.coerceIn(-2f, 2f)
-            gainY = (cal.dragTravelGainY / (1f + damp * s)).coerceIn(0.55f, 1.20f)
-            lift = (cal.dragLiftOffsetNorm -
-                damp * a * cal.cellHeightNorm() * cal.dragTravelGainY / max(0.5f, 1f + s)
-                ).coerceIn(0f, 0.30f)
-            changed = true
-        }
+        val cellWidthShift = meanColError * cal.cellWidthNorm()
+        val cellHeightShift = meanRowError * cal.cellHeightNorm()
 
-        val colFit = fitLine(
-            landingObservations.map { it.pCol },
-            landingObservations.map { it.eCol.toFloat() }
-        )
-        if (colFit != null) {
-            val s = colFit.first.coerceIn(-0.5f, 0.5f)
-            val a = colFit.second.coerceIn(-2f, 2f)
-            gainX = (cal.dragTravelGainX / (1f + damp * s)).coerceIn(0.55f, 1.20f)
-            offsetX = (cal.dragOffsetXNorm -
-                damp * a * cal.cellWidthNorm() * cal.dragTravelGainX / max(0.5f, 1f + s)
-                ).coerceIn(-0.08f, 0.08f)
-            changed = true
-        }
+        val updated = cal
+            .withTraySlotOffsetX(slot, cal.traySlotOffsetXNorm(slot) - cellWidthShift * 0.75f)
+            .withTraySlotOffsetY(slot, cal.traySlotOffsetYNorm(slot) - cellHeightShift * 0.75f)
+            .clamped()
 
-        if (!changed) return
-
-        val updated = cal.copy(
-            dragTravelGainX = gainX,
-            dragTravelGainY = gainY,
-            dragLiftOffsetNorm = lift,
-            dragOffsetXNorm = offsetX
-        ).clamped()
         landingObservations.clear()
         AutomationBus.updateCalibration(updated)
         CalibrationRepository.getInstance(this).saveCalibration(updated)
         AutomationBus.setStatus(
-            "Otomatik ayar güncellendi • Dikey %${(updated.dragTravelGainY * 100).roundToInt()} " +
-                "• Yatay %${(updated.dragTravelGainX * 100).roundToInt()}"
+            "${when (slot) { 0 -> "Sol"; 1 -> "Orta"; else -> "Sağ" }} parça yuvası otomatik düzeltildi"
         )
     }
 
@@ -515,30 +412,30 @@ class ScreenCaptureService : Service() {
         calibration: BoardCalibration
     ): Boolean {
         updateScreenMetrics()
-        val (startNormX, startNormY) = calibration.traySlotCenterNorm(move.pieceSlotIndex)
+        val slot = move.pieceSlotIndex.coerceIn(0, 2)
+        val (startNormX, startNormY) = calibration.traySlotCenterNorm(slot)
         val (targetGridRow, targetGridCol) = move.targetPieceCenterGrid()
 
-        // Düzeltme tahtanın merkezine göre uygulanır: kenarlara giderken fazla kayma azaltılır
         val boardCenterNormX = calibration.boardLeftNorm + calibration.boardWidthNorm / 2f
         val boardCenterNormY = calibration.boardTopNorm + calibration.boardHeightNorm / 2f
         val rawEndNormX = calibration.boardLeftNorm + targetGridCol * calibration.cellWidthNorm()
         val rawPieceNormY = calibration.boardTopNorm + targetGridRow * calibration.cellHeightNorm()
-        val endNormX = boardCenterNormX + (rawEndNormX - boardCenterNormX) * calibration.dragTravelGainX +
+
+        val endNormX = boardCenterNormX +
+            (rawEndNormX - boardCenterNormX) * calibration.dragTravelGainX +
             calibration.dragOffsetXNorm
-        val pieceTargetNormY = boardCenterNormY + (rawPieceNormY - boardCenterNormY) * calibration.dragTravelGainY
-        // Finger stays below the lifted piece by dragLiftOffsetNorm
+        val pieceTargetNormY = boardCenterNormY +
+            (rawPieceNormY - boardCenterNormY) * calibration.dragTravelGainY
         val endNormY = (pieceTargetNormY + calibration.dragLiftOffsetNorm).coerceIn(0.05f, 0.96f)
 
-        val startX = startNormX * screenWidth
-        val startY = startNormY * screenHeight
-        val endX = endNormX * screenWidth
-        val endY = endNormY * screenHeight
+        val endOffsetX = calibration.traySlotOffsetXNorm(slot)
+        val endOffsetY = calibration.traySlotOffsetYNorm(slot)
 
         return accService.performDrag(
-            startX = startX,
-            startY = startY,
-            endX = endX,
-            endY = endY,
+            startX = (startNormX - endOffsetX) * screenWidth,
+            startY = (startNormY - endOffsetY) * screenHeight,
+            endX = (endNormX + endOffsetX) * screenWidth,
+            endY = (endNormY + endOffsetY) * screenHeight,
             durationMs = calibration.dragDurationMs
         )
     }
@@ -561,9 +458,8 @@ class ScreenCaptureService : Service() {
                 Bitmap.Config.ARGB_8888
             )
             rawBitmap.copyPixelsFromBuffer(buffer)
-            if (rowPadding == 0) {
-                rawBitmap
-            } else {
+            if (rowPadding == 0) rawBitmap
+            else {
                 val cropped = Bitmap.createBitmap(rawBitmap, 0, 0, image.width, image.height)
                 rawBitmap.recycle()
                 cropped
@@ -584,8 +480,7 @@ class ScreenCaptureService : Service() {
             screenDensity = resources.displayMetrics.densityDpi
         } else {
             val metrics = DisplayMetrics()
-            @Suppress("DEPRECATION")
-            wm.defaultDisplay.getRealMetrics(metrics)
+            @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(metrics)
             screenWidth = metrics.widthPixels
             screenHeight = metrics.heightPixels
             screenDensity = metrics.densityDpi
@@ -659,9 +554,7 @@ class ScreenCaptureService : Service() {
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
-            }
+            } else context.startService(intent)
         }
 
         fun stop(context: Context) {

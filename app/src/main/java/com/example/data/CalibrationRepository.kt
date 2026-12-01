@@ -2,12 +2,7 @@ package com.example.data
 
 import android.content.Context
 import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.BoardCalibration
 import kotlinx.coroutines.flow.Flow
@@ -34,6 +29,12 @@ class CalibrationRepository(private val context: Context) {
         val DRAG_TRAVEL_GAIN_X = floatPreferencesKey("drag_travel_gain_x")
         val DRAG_TRAVEL_GAIN_Y = floatPreferencesKey("drag_travel_gain_y")
         val DRAG_OFFSET_X = floatPreferencesKey("drag_offset_x")
+        val SLOT0_OFFSET_X = floatPreferencesKey("tray_slot0_offset_x")
+        val SLOT1_OFFSET_X = floatPreferencesKey("tray_slot1_offset_x")
+        val SLOT2_OFFSET_X = floatPreferencesKey("tray_slot2_offset_x")
+        val SLOT0_OFFSET_Y = floatPreferencesKey("tray_slot0_offset_y")
+        val SLOT1_OFFSET_Y = floatPreferencesKey("tray_slot1_offset_y")
+        val SLOT2_OFFSET_Y = floatPreferencesKey("tray_slot2_offset_y")
         val AUTO_TUNE = booleanPreferencesKey("auto_tune")
         val SETTLE_DELAY_MS = longPreferencesKey("settle_delay_ms")
         val AUTO_PLAY = booleanPreferencesKey("auto_play")
@@ -58,6 +59,12 @@ class CalibrationRepository(private val context: Context) {
             dragTravelGainX = prefs[Keys.DRAG_TRAVEL_GAIN_X] ?: d.dragTravelGainX,
             dragTravelGainY = prefs[Keys.DRAG_TRAVEL_GAIN_Y] ?: d.dragTravelGainY,
             dragOffsetXNorm = prefs[Keys.DRAG_OFFSET_X] ?: d.dragOffsetXNorm,
+            traySlot0OffsetXNorm = prefs[Keys.SLOT0_OFFSET_X] ?: d.traySlot0OffsetXNorm,
+            traySlot1OffsetXNorm = prefs[Keys.SLOT1_OFFSET_X] ?: d.traySlot1OffsetXNorm,
+            traySlot2OffsetXNorm = prefs[Keys.SLOT2_OFFSET_X] ?: d.traySlot2OffsetXNorm,
+            traySlot0OffsetYNorm = prefs[Keys.SLOT0_OFFSET_Y] ?: d.traySlot0OffsetYNorm,
+            traySlot1OffsetYNorm = prefs[Keys.SLOT1_OFFSET_Y] ?: d.traySlot1OffsetYNorm,
+            traySlot2OffsetYNorm = prefs[Keys.SLOT2_OFFSET_Y] ?: d.traySlot2OffsetYNorm,
             autoTuneEnabled = prefs[Keys.AUTO_TUNE] ?: d.autoTuneEnabled,
             settleDelayMs = prefs[Keys.SETTLE_DELAY_MS] ?: d.settleDelayMs,
             autoPlayEnabled = prefs[Keys.AUTO_PLAY] ?: d.autoPlayEnabled,
@@ -83,6 +90,12 @@ class CalibrationRepository(private val context: Context) {
             prefs[Keys.DRAG_TRAVEL_GAIN_X] = clean.dragTravelGainX
             prefs[Keys.DRAG_TRAVEL_GAIN_Y] = clean.dragTravelGainY
             prefs[Keys.DRAG_OFFSET_X] = clean.dragOffsetXNorm
+            prefs[Keys.SLOT0_OFFSET_X] = clean.traySlot0OffsetXNorm
+            prefs[Keys.SLOT1_OFFSET_X] = clean.traySlot1OffsetXNorm
+            prefs[Keys.SLOT2_OFFSET_X] = clean.traySlot2OffsetXNorm
+            prefs[Keys.SLOT0_OFFSET_Y] = clean.traySlot0OffsetYNorm
+            prefs[Keys.SLOT1_OFFSET_Y] = clean.traySlot1OffsetYNorm
+            prefs[Keys.SLOT2_OFFSET_Y] = clean.traySlot2OffsetYNorm
             prefs[Keys.AUTO_TUNE] = clean.autoTuneEnabled
             prefs[Keys.SETTLE_DELAY_MS] = clean.settleDelayMs
             prefs[Keys.AUTO_PLAY] = clean.autoPlayEnabled
