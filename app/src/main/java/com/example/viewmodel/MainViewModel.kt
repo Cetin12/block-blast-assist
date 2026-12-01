@@ -28,7 +28,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class AppTab(val label: String) {
     CONTROL("Kontrol"),
@@ -76,9 +75,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         refreshPermissions()
-        viewModelScope.launch {
-            calibration.collectLatest { cal -> AutomationBus.updateCalibration(cal) }
-        }
+        viewModelScope.launch { calibration.collectLatest { cal -> AutomationBus.updateCalibration(cal) } }
         viewModelScope.launch { AutomationBus.isProjectionActive.collect { active -> _permissions.update { it.copy(projectionActive = active) } } }
         viewModelScope.launch { AutomationBus.isOverlayActive.collect { active -> _permissions.update { it.copy(overlayActive = active) } } }
         viewModelScope.launch { AutomationBus.isAccessibilityConnected.collect { active -> _permissions.update { it.copy(accessibilityEnabled = active) } } }
@@ -149,7 +146,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 dragDurationMs = 100L,
                 dragTravelGainX = 0.77f,
                 dragTravelGainY = 0.90f,
-                dragOffsetXNorm = 0.0f,
                 autoTuneEnabled = true,
                 comboFocusWeight = 2.2f
             )
@@ -194,12 +190,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun analyzeSelectedScreenshot(uri: Uri) {
         viewModelScope.launch(Dispatchers.IO) {
             val decoded = try {
-                appContext.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
-            } catch (_: Throwable) null
-            if (decoded != null) {
-                val bitmap = Bitmap.createScaledBitmap(decoded, decoded.width.coerceAtLeast(1), decoded.height.coerceAtLeast(1), true)
-                _importedScreenshot.value = bitmap
+                appContext.contentResolver.openInputStream(uri)?.use { stream ->
+                    BitmapFactory.decodeStream(stream)
+                }
+            } catch (_: Throwable) {
+                null
             }
+            if (decoded != null) _importedScreenshot.value = decoded
         }
     }
 

@@ -99,8 +99,12 @@ private fun BlokAsistanApp(viewModel: MainViewModel) {
         val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mgr.createScreenCaptureIntent())
     }
-    val requestOverlay: () -> Unit = settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
-    val requestAccessibility: () -> Unit = settingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    val requestOverlay: () -> Unit = {
+        settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
+    }
+    val requestAccessibility: () -> Unit = {
+        settingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+    }
     val requestNotifications: () -> Unit = {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
