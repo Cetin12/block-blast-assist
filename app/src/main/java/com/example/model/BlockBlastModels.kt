@@ -60,8 +60,8 @@ data class BoardCalibration(
             trayHorizontalPaddingNorm = trayHorizontalPaddingNorm.coerceIn(0.0f, 0.20f),
             dragLiftOffsetNorm = dragLiftOffsetNorm.coerceIn(0.0f, 0.30f),
             dragDurationMs = dragDurationMs.coerceIn(120L, 600L),
-            dragTravelGainX = dragTravelGainX.coerceIn(0.80f, 1.15f),
-            dragTravelGainY = dragTravelGainY.coerceIn(0.80f, 1.15f),
+            dragTravelGainX = dragTravelGainX.coerceIn(0.55f, 1.20f),
+            dragTravelGainY = dragTravelGainY.coerceIn(0.55f, 1.20f),
             settleDelayMs = settleDelayMs.coerceIn(180L, 900L),
             comboFocusWeight = comboFocusWeight.coerceIn(0.5f, 2.5f)
         )
