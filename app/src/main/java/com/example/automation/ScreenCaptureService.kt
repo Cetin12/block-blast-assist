@@ -304,15 +304,19 @@ class ScreenCaptureService : Service() {
         val (startNormX, startNormY) = calibration.traySlotCenterNorm(move.pieceSlotIndex)
         val (targetGridRow, targetGridCol) = move.targetPieceCenterGrid()
 
-        val endNormX = calibration.boardLeftNorm + targetGridCol * calibration.cellWidthNorm()
-        val pieceTargetNormY = calibration.boardTopNorm + targetGridRow * calibration.cellHeightNorm()
+        // Düzeltme tahtanın merkezine göre uygulanır: kenarlara giderken fazla kayma azaltılır
+        val boardCenterNormX = calibration.boardLeftNorm + calibration.boardWidthNorm / 2f
+        val boardCenterNormY = calibration.boardTopNorm + calibration.boardHeightNorm / 2f
+        val rawEndNormX = calibration.boardLeftNorm + targetGridCol * calibration.cellWidthNorm()
+        val rawPieceNormY = calibration.boardTopNorm + targetGridRow * calibration.cellHeightNorm()
+        val endNormX = boardCenterNormX + (rawEndNormX - boardCenterNormX) * calibration.dragTravelGainX
+        val pieceTargetNormY = boardCenterNormY + (rawPieceNormY - boardCenterNormY) * calibration.dragTravelGainY
         // Finger stays below the lifted piece by dragLiftOffsetNorm
         val endNormY = (pieceTargetNormY + calibration.dragLiftOffsetNorm).coerceIn(0.05f, 0.96f)
 
         val startX = startNormX * screenWidth
         val startY = startNormY * screenHeight
-        // Yatay mesafe düzeltmesi: oyun parçayı fazla kaydırıyorsa (<1.0) mesafeyi kısaltır
-        val endX = startX + (endNormX * screenWidth - startX) * calibration.dragTravelGainX
+        val endX = endNormX * screenWidth
         val endY = endNormY * screenHeight
 
         return accService.performDrag(
