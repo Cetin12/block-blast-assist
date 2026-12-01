@@ -311,7 +311,8 @@ class ScreenCaptureService : Service() {
 
         val startX = startNormX * screenWidth
         val startY = startNormY * screenHeight
-        val endX = endNormX * screenWidth
+        // Yatay mesafe düzeltmesi: oyun parçayı fazla kaydırıyorsa (<1.0) mesafeyi kısaltır
+        val endX = startX + (endNormX * screenWidth - startX) * calibration.dragTravelGainX
         val endY = endNormY * screenHeight
 
         return accService.performDrag(
