@@ -17,6 +17,8 @@ data class BoardCalibration(
     val dragDurationMs: Long = 260L,
     val dragTravelGainX: Float = 1.0f,
     val dragTravelGainY: Float = 1.0f,
+    val dragOffsetXNorm: Float = 0.0f,
+    val autoTuneEnabled: Boolean = true,
     val settleDelayMs: Long = 380L,
     val autoPlayEnabled: Boolean = true,
     val showGhostPreview: Boolean = true,
@@ -62,6 +64,7 @@ data class BoardCalibration(
             dragDurationMs = dragDurationMs.coerceIn(120L, 600L),
             dragTravelGainX = dragTravelGainX.coerceIn(0.55f, 1.20f),
             dragTravelGainY = dragTravelGainY.coerceIn(0.55f, 1.20f),
+            dragOffsetXNorm = dragOffsetXNorm.coerceIn(-0.08f, 0.08f),
             settleDelayMs = settleDelayMs.coerceIn(180L, 900L),
             comboFocusWeight = comboFocusWeight.coerceIn(0.5f, 2.5f)
         )
