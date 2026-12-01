@@ -410,6 +410,26 @@ fun CalibrationScreen(
                     testTag = "drag_lift_slider"
                 )
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Otomatik Hassas Ayar (parça kayarsa kendi düzeltir)",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Switch(
+                        checked = calibration.autoTuneEnabled,
+                        onCheckedChange = { enabled ->
+                            onUpdateCalibration { it.copy(autoTuneEnabled = enabled) }
+                        },
+                        modifier = Modifier.testTag("auto_tune_switch")
+                    )
+                }
+
                 PrecisionStepperSlider(
                     label = "Yatay Mesafe Düzeltmesi (Sağ/Sol Fazla Kayıyorsa Azalt)",
                     valueText = String.format("%.0f%%", calibration.dragTravelGainX * 100),
