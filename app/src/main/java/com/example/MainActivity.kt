@@ -29,10 +29,8 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Dashboard
 import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.Psychology
 import androidx.compose.material.icons.outlined.Dashboard
 import androidx.compose.material.icons.outlined.GridOn
-import androidx.compose.material.icons.outlined.Psychology
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -55,7 +53,6 @@ import com.example.automation.AutomationBus
 import com.example.automation.OverlayControlService
 import com.example.ui.screens.CalibrationScreen
 import com.example.ui.screens.ControlCenterScreen
-import com.example.ui.screens.SimulatorScreen
 import com.example.ui.theme.BlokAsistanTheme
 import com.example.ui.theme.ElectricCyan
 import com.example.ui.theme.ObsidianBg
@@ -64,7 +61,6 @@ import com.example.viewmodel.AppTab
 import com.example.viewmodel.MainViewModel
 
 class MainActivity : ComponentActivity() {
-
     private val viewModel: MainViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -73,17 +69,10 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         )
-        setContent {
-            BlokAsistanTheme {
-                BlokAsistanApp(viewModel = viewModel)
-            }
-        }
+        setContent { BlokAsistanTheme { BlokAsistanApp(viewModel) } }
     }
 
-    override fun onResume() {
-        super.onResume()
-        viewModel.refreshPermissions()
-    }
+    override fun onResume() { super.onResume(); viewModel.refreshPermissions() }
 }
 
 @Composable
@@ -96,148 +85,75 @@ private fun BlokAsistanApp(viewModel: MainViewModel) {
     val statusMessage by viewModel.statusMessage.collectAsStateWithLifecycle()
     val sessionStats by viewModel.sessionStats.collectAsStateWithLifecycle()
     val latestLiveAnalysis by viewModel.latestLiveAnalysis.collectAsStateWithLifecycle()
-    val sandbox by viewModel.sandbox.collectAsStateWithLifecycle()
+    val importedScreenshot by viewModel.importedScreenshot.collectAsStateWithLifecycle()
 
-    if (selectedTab != AppTab.CONTROL) {
-        BackHandler {
-            viewModel.selectTab(AppTab.CONTROL)
-        }
-    }
+    if (selectedTab != AppTab.CONTROL) BackHandler { viewModel.selectTab(AppTab.CONTROL) }
 
-    val projectionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK && result.data != null) {
-            viewModel.onMediaProjectionGranted(result.resultCode, result.data!!)
-        }
+    val projectionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        if (result.resultCode == Activity.RESULT_OK && result.data != null) viewModel.onMediaProjectionGranted(result.resultCode, result.data!!)
     }
-
-    val settingsLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) {
-        viewModel.refreshPermissions()
-    }
-
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) {
-        viewModel.refreshPermissions()
-    }
+    val settingsLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { viewModel.refreshPermissions() }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { viewModel.refreshPermissions() }
 
     val requestProjection: () -> Unit = {
         val mgr = context.getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
         projectionLauncher.launch(mgr.createScreenCaptureIntent())
     }
-
     val requestOverlay: () -> Unit = {
-        val intent = Intent(
-            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-            Uri.parse("package:${context.packageName}")
-        )
-        settingsLauncher.launch(intent)
+        settingsLauncher.launch(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:${context.packageName}")))
     }
-
     val requestAccessibility: () -> Unit = {
-        val intent = Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
-        settingsLauncher.launch(intent)
+        settingsLauncher.launch(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
-
     val requestNotifications: () -> Unit = {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
     }
-
     val launchOverlayCalibration: () -> Unit = {
         if (Settings.canDrawOverlays(context)) {
-            if (!AutomationBus.isOverlayActive.value) {
-                OverlayControlService.start(context)
-            }
+            if (!AutomationBus.isOverlayActive.value) OverlayControlService.start(context)
             AutomationBus.setOverlayCalibrationMode(true)
             viewModel.refreshPermissions()
-        } else {
-            requestOverlay()
-        }
+        } else requestOverlay()
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 600.dp
-
         Scaffold(
             modifier = Modifier.fillMaxSize(),
             containerColor = ObsidianBg,
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
-                if (!useRail) {
-                    NavigationBar(
-                        containerColor = ObsidianSurface
-                    ) {
-                        AppTab.entries.forEach { tab ->
-                            val isSelected = selectedTab == tab
-                            NavigationBarItem(
-                                selected = isSelected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = tabIcon(tab, isSelected),
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = {
-                                    Text(
-                                        text = tab.label,
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                },
-                                colors = NavigationBarItemDefaults.colors(
-                                    selectedIconColor = ElectricCyan,
-                                    selectedTextColor = ElectricCyan,
-                                    indicatorColor = ElectricCyan.copy(alpha = 0.16f)
-                                ),
-                                modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                            )
-                        }
+                if (!useRail) NavigationBar(containerColor = ObsidianSurface) {
+                    AppTab.entries.forEach { tab ->
+                        val selected = selectedTab == tab
+                        NavigationBarItem(
+                            selected = selected,
+                            onClick = { viewModel.selectTab(tab) },
+                            icon = { Icon(tabIcon(tab, selected), tab.label) },
+                            label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                            colors = NavigationBarItemDefaults.colors(selectedIconColor = ElectricCyan, selectedTextColor = ElectricCyan, indicatorColor = ElectricCyan.copy(alpha = 0.16f)),
+                            modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
+                        )
                     }
                 }
             }
         ) { innerPadding ->
-            Row(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-            ) {
-                if (useRail) {
-                    NavigationRail(
-                        containerColor = ObsidianSurface,
-                        modifier = Modifier.fillMaxHeight()
-                    ) {
-                        AppTab.entries.forEach { tab ->
-                            val isSelected = selectedTab == tab
-                            NavigationRailItem(
-                                selected = isSelected,
-                                onClick = { viewModel.selectTab(tab) },
-                                icon = {
-                                    Icon(
-                                        imageVector = tabIcon(tab, isSelected),
-                                        contentDescription = tab.label
-                                    )
-                                },
-                                label = { Text(tab.label) },
-                                colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ElectricCyan,
-                                    selectedTextColor = ElectricCyan,
-                                    indicatorColor = ElectricCyan.copy(alpha = 0.16f)
-                                ),
-                                modifier = Modifier.testTag("rail_tab_${tab.name.lowercase()}")
-                            )
-                        }
+            Row(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+                if (useRail) NavigationRail(containerColor = ObsidianSurface, modifier = Modifier.fillMaxHeight()) {
+                    AppTab.entries.forEach { tab ->
+                        val selected = selectedTab == tab
+                        NavigationRailItem(
+                            selected = selected,
+                            onClick = { viewModel.selectTab(tab) },
+                            icon = { Icon(tabIcon(tab, selected), tab.label) },
+                            label = { Text(tab.label) },
+                            colors = NavigationRailItemDefaults.colors(selectedIconColor = ElectricCyan, selectedTextColor = ElectricCyan, indicatorColor = ElectricCyan.copy(alpha = 0.16f)),
+                            modifier = Modifier.testTag("rail_tab_${tab.name.lowercase()}")
+                        )
                     }
                 }
 
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.TopCenter
-                ) {
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                     val contentModifier = Modifier.widthIn(max = 720.dp)
                     when (selectedTab) {
                         AppTab.CONTROL -> ControlCenterScreen(
@@ -255,14 +171,12 @@ private fun BlokAsistanApp(viewModel: MainViewModel) {
                             onToggleOverlay = { viewModel.toggleFloatingOverlay() },
                             onToggleAutoPlay = { viewModel.toggleAutoPlayFromApp() },
                             onOpenCalibrationTab = { viewModel.selectTab(AppTab.CALIBRATION) },
-                            onOpenSimulatorTab = { viewModel.selectTab(AppTab.SIMULATOR) },
                             onResetStats = { viewModel.resetStats() },
                             modifier = contentModifier
                         )
-
                         AppTab.CALIBRATION -> CalibrationScreen(
                             calibration = calibration,
-                            importedScreenshot = sandbox.importedScreenshot,
+                            importedScreenshot = importedScreenshot,
                             overlayGranted = permissions.overlayGranted,
                             onUpdateCalibration = { transform -> viewModel.updateCalibration(transform) },
                             onSetGridSize = { size -> viewModel.setGridSize(size) },
@@ -271,18 +185,6 @@ private fun BlokAsistanApp(viewModel: MainViewModel) {
                             onLaunchOverlayCalibration = launchOverlayCalibration,
                             onScreenshotPicked = { uri -> viewModel.analyzeSelectedScreenshot(uri) },
                             onClearScreenshot = { viewModel.clearImportedScreenshot() },
-                            modifier = contentModifier
-                        )
-
-                        AppTab.SIMULATOR -> SimulatorScreen(
-                            sandbox = sandbox,
-                            onToggleCell = { r, c -> viewModel.toggleSandboxCell(r, c) },
-                            onClearBoard = { viewModel.clearSandboxBoard() },
-                            onRandomize = { viewModel.randomizeSandboxScenario() },
-                            onSelectPiece = { slot, piece -> viewModel.setSandboxPiece(slot, piece) },
-                            onSelectStep = { step -> viewModel.selectSandboxStep(step) },
-                            onApplyTurn = { viewModel.applySolvedTurnToSandbox() },
-                            onScreenshotPicked = { uri -> viewModel.analyzeSelectedScreenshot(uri) },
                             modifier = contentModifier
                         )
                     }
@@ -295,5 +197,4 @@ private fun BlokAsistanApp(viewModel: MainViewModel) {
 private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.CONTROL -> if (selected) Icons.Filled.Dashboard else Icons.Outlined.Dashboard
     AppTab.CALIBRATION -> if (selected) Icons.Filled.GridOn else Icons.Outlined.GridOn
-    AppTab.SIMULATOR -> if (selected) Icons.Filled.Psychology else Icons.Outlined.Psychology
 }
